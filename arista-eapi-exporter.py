@@ -5,6 +5,7 @@ import sys
 import logging
 from signal import signal, SIGTERM
 import copy
+import re
 
 from time import sleep, time
 import requests
@@ -572,9 +573,17 @@ def main():  # pylint: disable=missing-function-docstring
                             )
                         else:  # Just a normal non-meta plain old label
                             # If the label value is not present in the API response, default to ""
-                            extracted_labels[label_prom_name] = data.get(
-                                label["name"], ""
-                            )
+                            label_value = data.get(label["name"], "")
+                            if (regex := label.get("regex")) is not None:
+                                # Keep only what the regex captures, e.g. the "Cust" of a "Cust: lb-1 eth0"
+                                # interface description. The label is empty if the value does not match.
+                                match = re.search(regex, str(label_value))
+                                label_value = (
+                                    match.group(label.get("regex_group", 1))
+                                    if match
+                                    else ""
+                                )
+                            extracted_labels[label_prom_name] = label_value
 
                     # Extract metrics and update the corresponding prom Gauge
                     for metric in command_definition["metrics"]:

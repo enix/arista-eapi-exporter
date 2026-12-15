@@ -548,6 +548,39 @@ And the resulting metric :
 arista_show_interfaces_bandwidth{description="OOB Access",hostname="198.51.100.1",interface_name="Management1",name="router-1.example.com",role="spine",tenant="customer1"} 1e+09
 ```
 
+#### regex
+
+```yaml
+commands:
+  show interfaces:
+    type: multiple
+    lookup_keys: interfaces
+    metrics:
+      - name: bandwidth
+    labels:
+      - name: name
+        prom_name: interface_name
+      - name: description
+      - name: description
+        prom_name: type
+        regex: '^ *([A-Za-z0-9-]+) *:'
+```
+
+Some information is not a field of its own in the API response, but is carried by another one. Instead of exporting
+the whole value, `regex` keeps only what its first capturing group matches ; `regex_group` picks another group
+(default `1`). The label is empty when the value does not match, and the label is always present, so your queries
+never silently lose a series.
+
+Here, EOS has no per-interface category, but the Observium convention may put it as the first word of the description.
+The label above turns `Cust: lb-1 eth0` into `Cust` :
+
+```
+arista_show_interfaces_bandwidth{description="Cust: lb-1 eth0",hostname="198.51.100.1",interface_name="Ethernet1",name="router-1.example.com",role="spine",type="Cust"} 1e+09
+```
+
+A label maps a field of the response to a name, it is not a field of its own : the same field can be listed twice,
+once whole and once reduced. That is what the example does : `description` being kept as it is, and cut down to `type`.
+
 #### special: metadata
 
 ```yaml
