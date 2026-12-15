@@ -7,6 +7,9 @@ global:
 defaults:
   username: prometheus
   password: supersecurep4ssw0rd
+  # password: supersecurep4ssw0rd can be replaced by a file holding the password, which keeps this file
+  # free of secrets :
+  # password_file: /run/secrets/eapi/password
   port: 443
   allow_insecure: false
   timeout: 5

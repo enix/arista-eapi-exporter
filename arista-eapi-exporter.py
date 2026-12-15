@@ -88,7 +88,6 @@ def flatten_eapi_response(lookup_keys, result, flattened_result, metadata=None):
 
     # Loop through each of the item of the current depth level
     for item_name, item_value in result[lookup_keys[0]].items():
-
         # Extract this level's metadata (vrf name, peer IP, etc.)
         metadata[lookup_keys[0]] = item_name
 
@@ -253,10 +252,13 @@ def main():  # pylint: disable=missing-function-docstring
         defaultable_parameters = [
             "username",
             "password",
+            "password_file",
             "port",
             "allow_insecure",
             "timeout",
         ] + custom_host_labels
+        # Only one of those two is needed : the password is either written in the config, or read from a file
+        optional_parameters = ["password", "password_file"]
 
         for target_config in config["targets"]:
             target = {}
@@ -267,19 +269,39 @@ def main():  # pylint: disable=missing-function-docstring
             target["name"] = target_name
 
             # Rest of the connection params and custom host labels
-            try:
-                for parameter in defaultable_parameters:
+            for parameter in defaultable_parameters:
+                try:
                     if (value := target_config.get(parameter)) is None:
                         value = config["defaults"][parameter]
                         logger.debug(
                             "%s : setting %s from defaults", target_name, parameter
                         )
                     target[parameter] = value
-            except KeyError as exc:
-                _, exc_value, _ = sys.exc_info()
+                except KeyError as exc:
+                    if parameter in optional_parameters:
+                        continue
+                    raise ValueError(
+                        f"You need to set the config attribute '{parameter}', on the target {target_name} or in the defaults"
+                    ) from exc
+
+            # The password can be read from a file instead of being written in the config, so that the config
+            # itself holds no secret (e.g. a Kubernetes Secret mounted next to it)
+            if (password_file := target.pop("password_file", None)) is not None:
+                logger.debug(
+                    "%s : reading password from file %s", target_name, password_file
+                )
+                try:
+                    with open(password_file, "r", encoding="utf-8") as file:
+                        target["password"] = file.read().strip()
+                except OSError as exc:
+                    raise ValueError(
+                        f"Unable to read the password file '{password_file}' of the target {target_name}"
+                    ) from exc
+
+            if "password" not in target:
                 raise ValueError(
-                    f"You need to set the config attribute {exc_value}, on the target {target_name} or in the defaults"
-                ) from exc
+                    f"You need to set either 'password' or 'password_file', on the target {target_name} or in the defaults"
+                )
 
             # hostname and url
             hostname = target_config.get("hostname", target_name)
@@ -398,14 +420,12 @@ def main():  # pylint: disable=missing-function-docstring
     # Fetch metrics from routers
     command_list = list(api_commands["commands"].keys())
     while True:
-
         start_time = time()
 
         # Same as labelsets_known but will contain only labelsets retrived during this poll cycle
         labelsets_current = {key: [] for key in exported_metrics}
 
         for target in targets:
-
             # Extract host-level labels with their values
             target_labels = {}
             for label in host_labels:

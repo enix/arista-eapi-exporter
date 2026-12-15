@@ -99,6 +99,7 @@ global:
 defaults:
   username: prometheus  # The user to use to connect to the eAPI
   password: supersecurep4ssw0rd  # The password to use to connect to the eAPI
+  # password_file: /run/secrets/eapi/password  # Alternative to `password` : read the password from this file
   port: 443  # HTTPS port where the eAPI listens
   allow_insecure: false  # Allow self-signed API certificate
   timeout: 5  # API query timeout, in seconds
@@ -114,11 +115,15 @@ targets:  # List of Arista devices to query
 The following parameters can be defined at target level or in the `defaults` section :
   - `username`
   - `password`
+  - `password_file`
   - `port`
   - `allow_insecure`
   - `timeout`
 
-They are all mandatory.
+All of them are mandatory, except that `password` and `password_file` are alternatives : setting `password_file`
+makes the exporter read the password from that file at startup, which keeps the config itself free of any secret.
+This is what you want in a kubernetes cluster, when the config is a ConfigMap and the credentials a mounted Secret.
+If both are set, `password_file` wins. Trailing whitespace is stripped from the file content.
 
 #### Custom host labels
 
