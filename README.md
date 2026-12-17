@@ -471,6 +471,26 @@ A `mapping` metric looks like this:
 arista_show_ip_bgp_summary_peerState{hostname="198.51.100.1",name="router-1.example.com",peer="192.168.1.1",vrf="default"} 6.0
 ```
 
+Sometimes, the value of single API field is not enough on its own, for instance EOS tells a BGP session is `Idle` in `peerState`, and the reason why in a sibling field, `peerStateIdleReason`.
+`mapping` metrics allow for a sub-mapping using another field from the API response. There can be several sub-mappings (one for each "secondary" field), the first one to match wins.
+
+```yaml
+      - name: peerState
+        type: mapping
+        mapping:
+          Active: 1
+          Connect: 2
+          NotNegotiated: 3
+          Idle:
+            peerStateIdleReason:
+              Admin: 401
+              GroupAdmin: 402
+              NoInterface: 403
+            default: 499
+```
+
+There is a reserved key `default`, mapped directly to a number. It is used when no secondary field resolved, for instance for a new sub-value introduced by an EOS upgrade, or when the secondary field is absent from the response.
+
 #### Buckets
 
 ```yaml

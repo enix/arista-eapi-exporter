@@ -99,7 +99,7 @@ commands:
       - name: vrfs
         prom_name: vrf
         special: metadata
-  show ip bgp summary:
+  show ip bgp summary vrf all:
     type: multiple
     lookup_keys: ['vrfs', 'peers']
     metrics:
@@ -111,13 +111,40 @@ commands:
       - name: peerState
         type: mapping
         mapping:
-          Established: 0
-          OpenConfirm: 1
-          NotNegotiated: 2
-          OpenSent: 3
-          Idle: 4
-          Connect: 5
-          Active: 6
+          Active: 1
+          Connect: 2
+          NotNegotiated: 3
+          Idle:
+            peerStateIdleReason:
+              MaxAcceptedPath: 401
+              SendFailureHoldTime: 402
+              NoActivate: 403
+              MinHoldTime: 404
+              OrrPositionIncomplete: 405
+              NoLocalNexthops: 406
+              OrrLinkLocalPeer: 407
+              IbgpLinkLocalUnsupported: 408
+              OrrPositionCountExceedsMaximum: 409
+              NoInterface: 410
+              OrrAndAddPathBackup: 411
+              Deleted: 412
+              MaxPath: 413
+              NoRemoteAs: 414
+              Other: 415
+              GroupAdmin: 416
+              Admin: 417
+              AsuShutdown: 418
+              EbgpLinkLocalMultihopUnsupported: 419
+              OrrPositionPeerAddressDynamicPeer: 420
+              MaxAdvertisedPath: 421
+              Damping: 422
+              UnsupportedTcpAuthConfig: 423
+              PendingNotification: 424
+              UnsupportedCaps: 425
+            default: 499
+          OpenSent: 5
+          Established: 6
+          OpenConfirm: 7
       - name: outMsgQueue
     labels:
       - name: version

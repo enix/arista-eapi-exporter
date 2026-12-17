@@ -19,6 +19,10 @@ from prometheus_client import Counter, Gauge, Enum
 
 PROM_PREFIX = "arista_"  # Every metric name will be prefixed with this
 
+MAPPING_DEFAULT_KEY = (
+    "default"  # Reserved key word of a nested mapping, see resolve_mapping()
+)
+
 REQUEST_BODY = {
     "jsonrpc": "2.0",
     "method": "runCmds",
@@ -47,6 +51,95 @@ def get_metric_prom_name(command, metric_path):
         + "_"
         + metric_path.translate(str.maketrans("", "", "%()")).replace(".", "_")
     )
+
+
+def resolve_mapping(mapping, metric_data, data):
+    """
+    Return a number corresponding to an eAPI result, along with a reason in case nothing was mapped.
+
+    A mapping usually maps API textual values to numbers for easier Prometheus/Grafana expoitation.
+    For some API value, it makes sense to look at another field to get detailed information.
+    In this case, we can define a "sub mapping" to return a "more precise" number.
+    The typical example is the BGP peer state "Idle" which can have different reasons found in the
+    JSON result "peerStateIdleReason" :
+
+    mapping:
+        Established: 0
+        Idle:
+            peerStateIdleReason:
+                Admin: 401
+                NoInterface: 402
+            default: 499                      # used as a fallback
+
+    In a nested mapping, every key is either the name of another field, mapped to the numbers given
+    by its values, or the reserved key "default", mapped to a number. Fields are tried in the order
+    they are written, and the first one the item reports with a mapped value wins.
+    """
+    target = mapping.get(metric_data)
+    if not isinstance(target, dict):
+        # The usual case : a number, or nothing when the API value is not mapped
+        if target is not None:
+            return target, None
+        return None, f"'{metric_data}' is not in the mappings"
+
+    why = f"'{metric_data}' is mapped through nested mappings, none of which resolved"
+    for name, sub_mapping in target.items():
+        if name == MAPPING_DEFAULT_KEY:
+            continue
+        sub_value = data.get(name)
+        if sub_value is None:
+            # This field is only reported in some situations, and this is not one of them
+            why = f"'{metric_data}' depends on the field '{name}', which is not reported here"
+            continue
+        number = sub_mapping.get(sub_value)
+        if number is not None:
+            return number, None
+        why = (
+            f"'{metric_data}' depends on the field '{name}', which reports '{sub_value}', "
+            "a value its mapping does not know"
+        )
+    # Nothing resolved : fall back on the number configured as the default of this nested mapping
+    number = target.get(MAPPING_DEFAULT_KEY)
+    if number is not None:
+        return number, None
+    return None, why
+
+
+def check_mapping(mapping, where):
+    """
+    Fail at startup on a malformed mapping, rather than on the first API response, and on a
+    configuration which would silently report nothing. See resolve_mapping() for the format.
+    """
+    for primary_response, primary_value in mapping.items():
+        if isinstance(primary_value, int):
+            # No nested mapping here
+            continue
+        if not isinstance(primary_value, dict):
+            raise ValueError(
+                f"{where}: '{primary_response}' must be either a number or a dict"
+            )
+        nested = []
+        for secondary_field, sub_mapping in primary_value.items():
+            if secondary_field == MAPPING_DEFAULT_KEY:
+                if isinstance(sub_mapping, dict):
+                    raise ValueError(
+                        f"{where}: '{MAPPING_DEFAULT_KEY}' under '{primary_response}' must be a number"
+                    )
+            elif not isinstance(sub_mapping, dict):
+                raise ValueError(
+                    f"{where}: '{primary_response}' sub-mapping '{secondary_field}' must be a dict"
+                )
+            else:
+                nested.append(secondary_field)
+                for secondary_response, secondary_value in sub_mapping.items():
+                    if not isinstance(secondary_value, int):
+                        raise ValueError(
+                            f"{where}: '{primary_response}' sub-mapping '{secondary_field}' : '{secondary_response}' must map to a number"
+                        )
+        if not nested:
+            raise ValueError(
+                f"{where}: '{primary_response}' maps to a nested mapping with no field to resolve it through"
+            )
 
 
 def flatten_eapi_response(lookup_keys, result, flattened_result, metadata=None):
@@ -374,6 +467,8 @@ def main():  # pylint: disable=missing-function-docstring
             metric_type = metric.get("type", "gauge")  # Default metric type is a Gauge
 
             if metric_type == "gauge" or metric_type == "mapping":
+                if metric_type == "mapping":
+                    check_mapping(metric["mapping"], f"Mapping of '{metric['name']}'")
                 exported_metrics[metric_name] = Gauge(
                     metric_name,
                     f"Arista EOS metric '{metric['name']}' under '{command}'",
@@ -619,14 +714,17 @@ def main():  # pylint: disable=missing-function-docstring
                             ).state(metric_data)
 
                         elif metric_type == "mapping":
-                            mapped_value = metric["mapping"].get(metric_data)
+                            mapped_value, why = resolve_mapping(
+                                metric["mapping"], metric_data, data
+                            )
                             if mapped_value is None:
                                 logger.error(
-                                    "Unknown mapping for %s - %s from %s : got '%s' which is not in the mappings",
+                                    "Unknown mapping for %s - %s from %s : got '%s', %s",
                                     command,
                                     metric["name"],
                                     target["name"],
                                     metric_data,
+                                    why,
                                 )
                                 continue
                             exported_metrics[metric_name].labels(
