@@ -554,7 +554,7 @@ def main():  # pylint: disable=missing-function-docstring
                     exported_metrics[PROM_PREFIX + "api_unreachable"].labels(
                         **target_labels
                     ).inc()
-                    break
+                    continue
 
                 target_name = resp.json()["result"][0]["hostname"]
                 target["name"] = target_name
@@ -584,7 +584,7 @@ def main():  # pylint: disable=missing-function-docstring
                 exported_metrics[PROM_PREFIX + "api_unreachable"].labels(
                     **target_labels
                 ).inc()
-                break
+                continue
             responses = resp.json()["result"]
 
             # Break down the response list and correlate each one to its command/metric
